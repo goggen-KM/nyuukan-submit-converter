@@ -12,7 +12,7 @@
 </head>
 <body>
 <div class="app">
-  <h1>入管提出用変換ツール v021</h1>
+  <h1>入管提出用変換ツール v021.1</h1>
   <div class="small">PC用。学生アプリが出力した勤務記録Excelを複数まとめて読み込み、1つのExcelに統合します。<b>template.xlsx</b> はこのHTMLと同じ場所から自動で読み込みます。</div>
 
   <section class="card">
@@ -46,7 +46,7 @@
 </div>
 
 <script>
-const VERSION='v021'; // v020 + 長期休暇の1日8時間超過を統合Excelの時間超過欄に追加
+const VERSION='v021.1'; // v021 + Shift-JIS／UTF-8両対応のCSV読込
 let dailyLimits={};
 let longHolidayDates=new Set();
 let limitCsvLoaded=false;
@@ -177,7 +177,24 @@ function parseLimitCsv(text){
   if(!Object.keys(limits).length)throw new Error('limits.csv に有効な日別上限がありません。');
   return {limits,holidays};
 }
-async function loadLimitsCsv(){const res=await fetch('limits.csv?ts='+Date.now(),{cache:'no-store'});if(!res.ok)throw new Error('limits.csv が見つかりません。同じフォルダに置いてください。');const text=await res.text();const parsed=parseLimitCsv(text);dailyLimits=parsed.limits;longHolidayDates=parsed.holidays;limitCsvLoaded=true;return dailyLimits;}
+async function loadLimitsCsv(){
+  const res=await fetch('limits.csv?ts='+Date.now(),{cache:'no-store'});
+  if(!res.ok)throw new Error('limits.csv が見つかりません。同じフォルダに置いてください。');
+  // Excel等で保存したShift-JIS(CP932)形式とUTF-8形式の両方を読み取る。
+  // response.text() はUTF-8扱いになりShift-JISの「長期休暇」が文字化けする。
+  const bytes=await res.arrayBuffer();
+  let csvText;
+  try{csvText=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}
+  catch(e){csvText=new TextDecoder('shift-jis').decode(bytes);}
+  let parsed;
+  try{parsed=parseLimitCsv(csvText);}
+  catch(e){
+    const first=String(csvText).replace(/^\uFEFF/,'').split(/\r?\n/,1)[0]||'(空)';
+    throw new Error(e.message+'\n実際に読み込んだ1行目：'+first.slice(0,120));
+  }
+  dailyLimits=parsed.limits;longHolidayDates=parsed.holidays;limitCsvLoaded=true;
+  return dailyLimits;
+}
 function getDailyLimit(dateStr){const v=dailyLimits&&dailyLimits[dateStr];return Number.isFinite(Number(v))?Number(v):'';}
 function buildStudentSheet(student){const ws={};const src=templateBook?templateBook.Sheets[templateBook.SheetNames[0]]:null;ws['!cols']=(src&&src['!cols'])?deepClone(src['!cols']).slice(0,8):[{wch:17},{wch:22},{wch:24},{wch:16},{wch:18},{wch:16},{wch:32},{wch:12}];ws['!rows']=[];
   const top=['国籍','学籍番号','氏名','在留カード番号','資格外活動の許可の有無'];for(let c=0;c<5;c++){setStyledCell(ws,0,c,top[c],STYLE.topHeader);setStyledCell(ws,1,c,c===1?student.info.id:(c===2?student.info.name:''),STYLE.topValue);}
